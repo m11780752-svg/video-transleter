@@ -1,0 +1,15 @@
+import sqlite3
+conn = sqlite3.connect('storage/app.db')
+cursor = conn.cursor()
+cursor.execute('ALTER TABLE jobs ADD COLUMN file_type VARCHAR(50)')
+cursor.execute('ALTER TABLE jobs ADD COLUMN translation_status VARCHAR(50) DEFAULT "pending"')
+cursor.execute('ALTER TABLE jobs ADD COLUMN tts_status VARCHAR(50) DEFAULT "pending"')
+cursor.execute('ALTER TABLE jobs ADD COLUMN generated_audio_paths JSON')
+cursor.execute('ALTER TABLE jobs ADD COLUMN output_zip_path VARCHAR(500)')
+cursor.execute('ALTER TABLE jobs ADD COLUMN completed_at DATETIME')
+conn.commit()
+print('Columns added successfully')
+cursor.execute('PRAGMA table_info(jobs)')
+for row in cursor.fetchall():
+    print(row)
+conn.close()

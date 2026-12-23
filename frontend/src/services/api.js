@@ -1,32 +1,82 @@
 import axios from 'axios';
 
+// Create two axios instances: one for quick endpoints, one for long-running operations
 const apiClient = axios.create({
   baseURL: '/api/v1',
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000,
+  timeout: 10000, // 10 second default timeout for quick endpoints
 });
 
-// Response interceptor for error handling
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    // Handle network errors, timeouts, and non-JSON responses
-    if (error.code === 'ECONNABORTED') {
-      return Promise.reject(new Error('Request timeout. Please check if the backend is running.'));
-    }
-    if (!error.response) {
-      return Promise.reject(new Error('Network error. Please check your connection and ensure the backend is running on port 8000.'));
-    }
-    // Return the error response for handling by callers
-    return Promise.reject(error);
-  }
-);
+// Separate client for long-running operations (job polling, etc.)
+const longRunningClient = axios.create({
+  baseURL: '/api/v1',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  timeout: 300000, // 5 minute timeout for long-running operations
+});
 
-/**
- * Safely parse JSON response, handling HTML error pages
- */
+// Request deduplication cache for quick endpoints
+const requestCache = new Map();
+const pendingRequests = new Map();
+
+// Generic request wrapper with deduplication and timeout handling
+async function deduplicatedRequest(client, url, options = {}) {
+  const cacheKey = `${options.method || 'GET'}:${url}:${JSON.stringify(options.params || {})}`;
+  
+  // Return cached response if available and not expired (5 min cache)
+  if (requestCache.has(cacheKey)) {
+    const { data, timestamp } = requestCache.get(cacheKey);
+    if (Date.now() - timestamp < 5 * 60 * 1000) {
+      return data;
+    }
+  }
+  
+  // If request is already pending, wait for it
+  if (pendingRequests.has(cacheKey)) {
+    return pendingRequests.get(cacheKey);
+  }
+  
+  // Create new request
+  const promise = client.request({ url, ...options })
+    .then(response => {
+      // Cache successful response
+      requestCache.set(cacheKey, { data: response.data, timestamp: Date.now() });
+      return response.data;
+    })
+    .finally(() => {
+      // Clean up pending request
+      pendingRequests.delete(cacheKey);
+    });
+  
+  pendingRequests.set(cacheKey, promise);
+  return promise;
+}
+
+// Response interceptor for error handling
+function setupInterceptors(client) {
+  client.interceptors.response.use(
+    (response) => response,
+    (error) => {
+      if (error.code === 'ECONNABORTED') {
+        return Promise.reject(new Error('Request timeout. The backend may be processing a heavy task. Please wait.'));
+      }
+      if (!error.response) {
+        return Promise.reject(new Error('Network error. Please check your connection and ensure the backend is running on port 8000.'));
+      }
+      // Add status code to error for better handling
+      error.status = error.response.status;
+      error.statusText = error.response.statusText;
+      return Promise.reject(error);
+    }
+  );
+}
+
+setupInterceptors(apiClient);
+setupInterceptors(longRunningClient);
+
 async function safeJsonParse(response) {
   const contentType = response.headers['content-type'] || '';
   if (!contentType.includes('application/json')) {
@@ -39,56 +89,50 @@ async function safeJsonParse(response) {
   return response.data;
 }
 
-// Language APIs
+// Language APIs - uses fast client with deduplication
 export async function fetchLanguages() {
-  const response = await apiClient.get('/languages');
-  return safeJsonParse(response);
+  // Use the fast client with 10s timeout for this lightweight endpoint
+  const data = await deduplicatedRequest(apiClient, '/languages', { method: 'GET' });
+  return data;
 }
 
-// Job APIs
-export async function fetchJobs() {
-  const response = await apiClient.get('/jobs');
-  return safeJsonParse(response);
+// Clear language cache (useful for testing or forced refresh)
+export function clearLanguagesCache() {
+  for (const key of requestCache.keys()) {
+    if (key.includes('/languages')) {
+      requestCache.delete(key);
+    }
+  }
 }
 
-export async function fetchJob(jobId) {
-  const response = await apiClient.get(`/jobs/${jobId}`);
-  return safeJsonParse(response);
-}
-
+// Job APIs - use long-running client
 export async function startJob(jobId, targetLanguages, sourceLanguage) {
-  const response = await apiClient.post(`/jobs/${jobId}/start`, {
-    target_languages: targetLanguages,
-    source_language: sourceLanguage,
+  const formData = new FormData();
+  formData.append('target_languages', targetLanguages);
+  if (sourceLanguage) {
+    formData.append('source_language', sourceLanguage);
+  }
+  const response = await longRunningClient.post(`/jobs/${jobId}/start`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
   });
   return safeJsonParse(response);
 }
 
-export async function cancelJob(jobId) {
-  const response = await apiClient.post(`/jobs/${jobId}/cancel`);
-  return safeJsonParse(response);
-}
-
-export async function fetchJobTranscript(jobId) {
-  const response = await apiClient.get(`/jobs/${jobId}/transcript`);
-  return safeJsonParse(response);
-}
-
-export async function fetchJobResults(jobId) {
-  const response = await apiClient.get(`/jobs/${jobId}/results`);
+export async function fetchJobStatus(jobId) {
+  const response = await longRunningClient.get(`/jobs/${jobId}`);
   return safeJsonParse(response);
 }
 
 // Download APIs
-export async function downloadFile(fileId) {
-  const response = await apiClient.get(`/download/${fileId}`, {
+export async function downloadAudio(audioId) {
+  const response = await longRunningClient.get(`/download/${audioId}`, {
     responseType: 'blob',
   });
   return response.data;
 }
 
 export async function downloadZip(jobId) {
-  const response = await apiClient.get(`/download/${jobId}/zip`, {
+  const response = await longRunningClient.get(`/download/${jobId}/zip`, {
     responseType: 'blob',
   });
   return response.data;

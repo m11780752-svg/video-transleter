@@ -1,4 +1,4 @@
-"""Automatic Speech Recognition engine using Faster-Whisper.
+"""Automatic Speech Recognition engine using OpenAI Whisper.
 
 Handles:
 - Speech-to-text transcription
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class ASREngine:
-    """Speech-to-Text engine using Faster-Whisper."""
+    """Speech-to-Text engine using OpenAI Whisper."""
     
     def __init__(self, model_name: str = "large-v3", device: str = "auto"):
         self.model_name = model_name
@@ -30,7 +30,7 @@ class ASREngine:
         self.manager = manager
     
     def load(self) -> "ASREngine":
-        """Load the Faster-Whisper model."""
+        """Load the Whisper model."""
         if self.model is not None:
             logger.info("Whisper model already loaded")
             return self
@@ -38,20 +38,17 @@ class ASREngine:
         logger.info(f"Loading Whisper model '{self.model_name}' on device {self.device}")
         
         try:
-            import faster_whisper
+            import whisper
             
-            compute_type = "float16" if self.device == "cuda" else "int8"
-            self.model = faster_whisper.WhisperModel(
-                self.model_name, 
-                device=self.device, 
-                compute_type=compute_type
-            )
-            logger.info(f"Whisper model loaded successfully on {self.device}")
+            # Map device
+            device = "cuda" if self.device == "cuda" else "cpu"
+            self.model = whisper.load_model(self.model_name, device=device)
+            logger.info(f"Whisper model loaded successfully on {device}")
             
         except ImportError:
-            logger.error("faster-whisper not installed.")
+            logger.error("whisper not installed.")
             raise ImportError(
-                "faster-whisper is required. Install with: pip install faster-whisper"
+                "whisper is required. Install with: pip install openai-whisper"
             )
         except Exception as e:
             logger.error(f"Failed to load Whisper model: {e}")
@@ -72,7 +69,7 @@ class ASREngine:
             audio_path: Path to audio file
             language: Language code (None for auto-detection)
             without_timestamps: If True, return only text without timestamps
-            beam_size: Beam size for decoding
+            beam_size: Beam size for decoding (not used in whisper, kept for compatibility)
             
         Returns:
             Dict with 'text', 'language', 'segments', and optional 'words'
@@ -80,59 +77,41 @@ class ASREngine:
         if self.model is None:
             self.load()
         
-        import faster_whisper
-        
         logger.info(f"Transcribing {audio_path} with language={language}")
         
         try:
-            segments, info = self.model.transcribe(
-                str(audio_path),
-                language=language,
-                beam_size=beam_size,
-                without_timestamps=without_timestamps,
-            )
+            # Prepare options
+            options = {}
+            if language:
+                options["language"] = language
+            if without_timestamps:
+                options["without_timestamps"] = True
+            
+            result = self.model.transcribe(str(audio_path), **options)
             
             # Collect segments
             segment_list = []
             full_text_parts = []
             
-            for segment in segments:
+            for segment in result.get("segments", []):
                 segment_list.append({
-                    "id": segment.id,
-                    "start": segment.start,
-                    "end": segment.end,
-                    "text": segment.text.strip(),
+                    "id": segment.get("id", 0),
+                    "start": segment.get("start", 0),
+                    "end": segment.get("end", 0),
+                    "text": segment.get("text", "").strip(),
                 })
-                full_text_parts.append(segment.text.strip())
+                full_text_parts.append(segment.get("text", "").strip())
             
-            result = {
+            output = {
                 "text": " ".join(full_text_parts),
-                "language": info.language if language is None else language,
+                "language": result.get("language", "en"),
                 "segments": segment_list,
             }
             
-            # Add word-level timestamps if available and not without_timestamps
-            if not without_timestamps:
-                try:
-                    words_result = []
-                    for segment in segments:
-                        if hasattr(segment, 'words'):
-                            for word in segment.words:
-                                words_result.append({
-                                    "word": word.word,
-                                    "start": word.start,
-                                    "end": word.end,
-                                    "probability": getattr(word, 'probability', None),
-                                })
-                    if words_result:
-                        result["words"] = words_result
-                except Exception:
-                    pass  # Word timestamps may not be available
-            
-            logger.info(f"Transcription complete: language={result['language']}, "
+            logger.info(f"Transcription complete: language={output['language']}, "
                        f"segments={len(segment_list)}")
             
-            return result
+            return output
             
         except Exception as e:
             logger.error(f"Transcription failed for {audio_path}: {e}")
@@ -147,24 +126,18 @@ class ASREngine:
         if self.model is None:
             self.load()
         
-        import faster_whisper
-        
         logger.info(f"Detecting language for {audio_path}")
         
         try:
-            segments, info = self.model.transcribe(
-                str(audio_path),
-                language=None,
-                beam_size=5,
-                without_timestamps=True,
-            )
+            # Use transcribe with no timestamps to detect language
+            result = self.model.transcribe(str(audio_path), without_timestamps=True)
             
-            result = {
-                "language": info.language,
+            output = {
+                "language": result.get("language", "en"),
             }
             
-            logger.info(f"Detected language: {result['language']}")
-            return result
+            logger.info(f"Detected language: {output['language']}")
+            return output
             
         except Exception as e:
             logger.error(f"Language detection failed: {e}")

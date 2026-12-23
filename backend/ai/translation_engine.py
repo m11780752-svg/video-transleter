@@ -1,23 +1,39 @@
 """Translation engine for multilingual text translation.
 
 Supports:
-- Indic language pairs via ai4bharat/IndicTrans2
-- Multilingual translation via mBART50 or similar
+- Multilingual translation via mBART50
 - Sentence-by-segment translation
 - Preservation of meaning and punctuation
 """
 
 import logging
+import torch
 from pathlib import Path
 from typing import Dict, List, Optional, Any
-
-from ai.Model_manager import ModelManager  # Add this import
 
 logger = logging.getLogger(__name__)
 
 
 class TranslationEngine:
-    """Multilingual translation engine."""
+    """Multilingual translation engine using mBART50."""
+    
+    # Language code mapping for mBART50
+    MBART_LANG_MAP = {
+        "en": "en_XX",
+        "hi": "hi_IN",
+        "bn": "bn_IN",
+        "gu": "gu_IN",
+        "mr": "mr_IN",
+        "ta": "ta_IN",
+        "te": "te_IN",
+        "es": "es_XX",
+        "fr": "fr_XX",
+        "de": "de_DE",
+        "ar": "ar_AR",
+        "ja": "ja_XX",
+        "pa": "pa_IN",  # Not in mBART50, fallback to hi_IN
+        "zh": "zh_CN",  # Added: Chinese (Mandarin)
+    }
     
     def __init__(self, 
                  source_lang: str = "en", 
@@ -25,21 +41,45 @@ class TranslationEngine:
                  model_name: Optional[str] = None):
         self.source_lang = source_lang
         self.target_lang = target_lang
-        self.manager = ModelManager.get_instance()
         
-        # Determine model based on language pairs
+        # Use mBART50 which is publicly available
         if model_name:
             self.model_name = model_name
-        elif self._is_indic_language(target_lang) and self._is_indic_language(source_lang):
-            self.model_name = "ai4bharat/indictrans2-indic-indic-1B"
         else:
-            # Default to mBART or similar multilingual model
-            self.model_name = "facebook/mbart-50-many-to-many-mmt"
+            self.model_name = "facebook/mbart-large-50-many-to-many-mmt"
+        
+        self._model = None
+        self._tokenizer = None
     
-    def _is_indic_language(self, lang_code: str) -> bool:
-        """Check if a language code is an Indian language."""
-        indic_langs = {"en", "hi", "pa", "bn", "gu", "mr", "ta", "te"}
-        return lang_code.lower() in indic_langs
+    def _get_mbart_lang(self, lang_code: str) -> str:
+        """Get mBART50 language code."""
+        return self.MBART_LANG_MAP.get(lang_code, "en_XX")
+    
+    def _load_model(self):
+        """Load the mBART50 model."""
+        if self._model is not None:
+            return
+        
+        logger.info(f"Loading translation model {self.model_name}")
+        
+        try:
+            from transformers import MBartForConditionalGeneration, MBart50TokenizerFast
+            
+            self._tokenizer = MBart50TokenizerFast.from_pretrained(self.model_name)
+            self._model = MBartForConditionalGeneration.from_pretrained(self.model_name)
+            
+            # Move to device
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            self._model = self._model.to(device)
+            
+            logger.info(f"Translation model loaded on {device}")
+            
+        except ImportError:
+            logger.error("transformers not available")
+            raise
+        except Exception as e:
+            logger.error(f"Failed to load translation model: {e}")
+            raise
     
     def translate(self, text: str, segment_id: int = 0) -> str:
         """Translate a single text segment.
@@ -58,40 +98,32 @@ class TranslationEngine:
                    f"{self.source_lang} -> {self.target_lang}")
         
         try:
-            from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+            self._load_model()
             
-            tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-            model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name)
+            # Get mBART language codes
+            src_lang = self._get_mbart_lang(self.source_lang)
+            tgt_lang = self._get_mbart_lang(self.target_lang)
             
-            # For mBART, we need to set the target language token
-            # For IndicTrans2, we use specific language codes
+            # Set source language
+            self._tokenizer.src_lang = src_lang
             
-            inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
+            # Tokenize
+            inputs = self._tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
             
             # Move to device
-            device = self.manager.device
-            tokenizer = tokenizer.to(device)
-            model = model.to(device)
+            device = next(self._model.parameters()).device
+            inputs = {k: v.to(device) for k, v in inputs.items()}
             
             # Generate translation
-            generated_tokens = model.generate(
+            generated_tokens = self._model.generate(
                 **inputs,
-                forced_bos_token_id=tokenizer.lang_code_to_id.get(
-                    self.target_lang, tokenizer.eos_token_id
-                ),
+                forced_bos_token_id=self._tokenizer.lang_code_to_id[tgt_lang],
                 max_length=512,
             )
             
-            translated = tokenizer.batch_decode(
+            translated = self._tokenizer.batch_decode(
                 generated_tokens, skip_special_tokens=True
             )[0]
-            
-            # Clean up
-            import gc
-            del model, tokenizer, generated_tokens
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
             
             logger.info(f"Translation complete: '{translated[:50]}...'")
             return translated
@@ -105,8 +137,6 @@ class TranslationEngine:
     
     def _fallback_translate(self, text: str) -> str:
         """Fallback translation method."""
-        # Simple fallback - in production, this would use a different model
-        # For now, return the original text with a note
         logger.warning("Using fallback translation method")
         return text
     

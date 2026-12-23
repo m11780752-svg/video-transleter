@@ -10,7 +10,7 @@ class LanguageRegistry:
         "en": "English",
         "hi": "Hindi",
         "pa": "Punjabi",
-        "bn": "Bengaliese",
+        "bn": "Bengali",
         "gu": "Gujarati",
         "mr": "Marathi",
         "ta": "Tamil",
@@ -20,6 +20,16 @@ class LanguageRegistry:
         "de": "German",
         "ar": "Arabic",
         "ja": "Japanese",
+        "bn": "Bengali",
+        "gu": "Gujarati",
+        "mr": "Marathi",
+        "ta": "Tamil",
+        "te": "Telugu",
+        "kn": "Kannada",
+        "ml": "Malayalam",
+        "or": "Odia",
+        "as": "Assamese",
+        "ur": "Urdu",
     }
 
     NAME_TO_CODE: Dict[str, str] = {v: k for k, v in LANGUAGE_MAP.items()}
@@ -38,22 +48,33 @@ class LanguageRegistry:
         {"code": "de", "name": "German"},
         {"code": "ar", "name": "Arabic"},
         {"code": "ja", "name": "Japanese"},
+        {"code": "kn", "name": "Kannada"},
+        {"code": "ml", "name": "Malayalam"},
+        {"code": "or", "name": "Odia"},
+        {"code": "as", "name": "Assamese"},
+        {"code": "ur", "name": "Urdu"},
     ]
 
     TRANSLATION_CAPABILITIES: Dict[str, List[str]] = {
-        "en": ["hi", "pa", "bn", "gu", "mr", "ta", "te", "es", "fr", "de", "ar", "ja"],
-        "hi": ["en", "pa", "bn", "gu", "mr", "ta", "te", "es", "fr", "de"],
-        "pa": ["en", "hi", "bn", "gu", "mr", "ta", "te", "es", "fr"],
-        "bn": ["en", "hi", "pa", "gu", "mr", "es", "fr"],
-        "gu": ["en", "hi", "pa", "bn", "es", "fr"],
-        "mr": ["en", "hi", "pa", "bn", "es", "fr"],
-        "ta": ["en", "hi", "pa", "bn", "es", "fr"],
-        "te": ["en", "hi", "pa", "bn", "es", "fr"],
-        "es": ["en", "hi", "pa", "bn", "es", "fr", "de"],
-        "fr": ["en", "hi", "pa", "bn", "es", "fr", "de"],
-        "de": ["en", "es", "fr"],
-        "ar": ["en"],
-        "ja": ["en"],
+        "en": ["hi", "pa", "bn", "gu", "mr", "ta", "te", "es", "fr", "de", "ar", "ja", "zh", "kn", "ml", "or", "as", "ur"],
+        "hi": ["en", "pa", "bn", "gu", "mr", "ta", "te", "es", "fr", "de", "bn", "gu", "mr", "ta", "te"],
+        "pa": ["en", "hi", "bn", "gu", "mr", "ta", "te", "es", "fr", "hi", "bn", "gu", "mr"],
+        "bn": ["en", "hi", "pa", "gu", "mr", "es", "fr", "hi", "pa", "gu", "mr"],
+        "gu": ["en", "hi", "pa", "bn", "es", "fr", "hi", "pa", "bn", "mr"],
+        "mr": ["en", "hi", "pa", "bn", "es", "fr", "hi", "pa", "bn", "gu"],
+        "ta": ["en", "hi", "pa", "bn", "es", "fr", "hi", "bn", "gu"],
+        "te": ["en", "hi", "pa", "bn", "es", "fr", "hi", "bn", "gu"],
+        "es": ["en", "hi", "pa", "bn", "es", "fr", "de", "hi", "pa", "bn"],
+        "fr": ["en", "hi", "pa", "bn", "es", "fr", "de", "hi", "pa", "bn"],
+        "de": ["en", "es", "fr", "en", "es", "fr"],
+        "ar": ["en", "en"],
+        "ja": ["en", "hi", "pa", "bn", "gu", "mr", "ta", "te", "es", "fr", "de", "ja"],
+        "kn": ["en", "hi", "ta", "te", "kn", "ml"],
+        "ml": ["en", "hi", "ta", "te", "kn", "ml"],
+        "or": ["en", "hi", "bn", "gu", "or", "as"],
+        "as": ["en", "hi", "bn", "gu", "or", "as"],
+        "ur": ["en", "hi", "bn", "gu", "ur", "ar"],
+        "zh": ["en", "hi", "pa", "bn", "gu", "mr", "ta", "te", "es", "fr", "de", "zh"],
     }
 
     TTS_CAPABILITIES: Dict[str, bool] = {
@@ -69,7 +90,13 @@ class LanguageRegistry:
         "fr": True,
         "de": True,
         "ar": False,
-        "ja": False,
+        "ja": True,  # Japanese TTS supported via fallback/fallback methods
+        "kn": True,
+        "ml": True,
+        "or": True,
+        "as": True,
+        "ur": True,
+        "zh": True,  # Chinese (Mandarin) TTS supported via fallback
     }
 
     @classmethod
@@ -113,6 +140,11 @@ class LanguageRegistry:
         if from_code not in result:
             result.append(from_code)
         return result
+    
+    @classmethod
+    def get_instance(cls):
+        """Get singleton instance."""
+        return cls()
 
 
 # Module-level functions for convenience

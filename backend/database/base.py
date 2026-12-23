@@ -34,6 +34,6 @@ def get_db():
 
 def init_db():
     """Initialize database tables."""
-    from backend.database.Models import UploadedFile, Job, TargetLanguage, TranslationResult, GeneratedAudio, ModelConfiguration
+    from database.Models import UploadedFile, Job, GeneratedAudio
     Base.metadata.create_all(bind=engine)
     print(f"Database initialized at: {DB_PATH}")
